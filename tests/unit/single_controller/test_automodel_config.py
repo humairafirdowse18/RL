@@ -119,7 +119,9 @@ def test_invalid_streaming_minimum(config):
 def test_vlm_full_batch_with_processor(config):
     config["policy"]["is_vlm"] = True
     config["policy"]["tokenizer"]["use_processor"] = True
-    config["async_rl"]["min_groups_for_streaming_train"] = config["grpo"]["num_prompts_per_step"]
+    config["async_rl"]["min_groups_for_streaming_train"] = config["grpo"][
+        "num_prompts_per_step"
+    ]
     master = MasterConfig(**config)
     check_unsupported_feature(master, entrypoint=EntryPoint.SINGLE_CONTROLLER)
     validate_single_controller_config(master)

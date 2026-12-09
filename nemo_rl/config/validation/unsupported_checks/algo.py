@@ -409,6 +409,7 @@ def check_single_controller(config: SingleControllerMasterConfig) -> None:
         dapo = grpo is not None and grpo.use_dynamic_sampling
         unsupported = {
             "ppo": ppo is not None,
+            "policy.is_vlm with streaming": streaming and policy.get("is_vlm"),
             "loss_fn.positive_example_nll_weight": (
                 config.loss_fn.positive_example_nll_weight != 0
             ),

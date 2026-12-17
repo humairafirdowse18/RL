@@ -8,7 +8,7 @@ This lets the shared controller own rollout admission, training dispatch, and we
 The [single-controller guide](/guides/single-controller) describes the controller, sampler, and rollout architecture shared with the Megatron backend.
 This document describes the AutoModel worker contract and its full-batch execution.
 
-Supported scope is text GRPO, full-parameter FSDP2, TP=1, CP>=1, fixed or dynamic microbatches, disaggregated async vLLM or SGLang, and `in_order` sampling at any lookahead.
+Text GRPO supports full-parameter FSDP2, TP=1, CP>=1, fixed or dynamic microbatches, disaggregated async vLLM or SGLang, and `in_order` sampling at any lookahead.
 Pipeline parallelism (`PP>1`) requires full-batch execution with fixed microbatches.
 Lookahead zero and one are covered by nightly recipes; lookahead four has been exercised in a 50-step functional run (see [Enabling lookahead](#enabling-lookahead)).
 Dense and MoE models use the same lifecycle.
@@ -17,7 +17,10 @@ Configure expert parallelism and the dispatcher through the existing AutoModel s
 Native GRPO supports [Router Replay (R3)](/guides/router-replay#automodel-policy-backend) with or without context parallelism. Set `policy.router_replay.enabled: true` and keep vLLM prefix caching enabled.
 Supported expert layouts, model architectures, and weight-refit formats remain subject to the AutoModel and generation backends.
 
-AutoModel SC dynamic batching uses synchronized token-budget microbatches in both full-batch and streaming execution. Packing, HSDP, CPU offload, LoRA, draft training, VLM, quantization, PPO, distillation, token capture, and colocation are outside the supported scope.
+Vision-language GRPO requires full-batch execution with TP=1, CP=1 and disaggregated async vLLM.
+The CLEVR recipes for [Nano Omni](https://github.com/NVIDIA-NeMo/RL/blob/main/examples/configs/recipes/vlm/vlm_grpo-nemotron-omni-30ba3b-clevr-2n8g-automodel-single-controller.yaml) and [Qwen2.5-VL](https://github.com/NVIDIA-NeMo/RL/blob/main/examples/configs/recipes/vlm/vlm_grpo-qwen2.5-vl-3b-clevr-1n8g-automodel-single-controller.yaml) use disaggregated async vLLM and zero lookahead.
+
+AutoModel SC dynamic batching uses synchronized token-budget microbatches in both full-batch and streaming execution. Packing, HSDP, CPU offload, LoRA, draft training, quantization, PPO, distillation, token capture, and colocation are outside the supported scope.
 Setup validates the configuration before allocation and checks MoE gates after loading the model.
 
 ## Configuration entrypoint

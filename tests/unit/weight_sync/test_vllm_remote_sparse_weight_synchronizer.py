@@ -20,6 +20,9 @@ from nemo_rl.algorithms.grpo import MasterConfig
 from nemo_rl.algorithms.loss.loss_functions import ClippedPGLossConfig
 from nemo_rl.config import EntryPoint
 from nemo_rl.config.validation.incompatible_checks.generation import check_generation
+from nemo_rl.config.validation.unsupported_checks.generation import (
+    check_generation as check_generation_support,
+)
 from nemo_rl.models.generation.vllm.config import (
     VllmRefitConfig,
     normalize_vllm_refit_config,
@@ -99,6 +102,7 @@ def _check_sparse_refit(generation, *, colocated=False, megatron_enabled=True):
         loss_fn=ClippedPGLossConfig(use_importance_sampling_correction=True),
     )
     check_generation(config, entrypoint=EntryPoint.GRPO)
+    check_generation_support(config, entrypoint=EntryPoint.GRPO)
 
 
 def test_validate_remote_sparse_refit_accepts_supported_scope():
@@ -117,7 +121,7 @@ def test_reject_unknown_refit_transport():
     config = _valid_config()
     config["refit_transport"] = "unknown"
     with pytest.raises(ValueError, match="Unknown vLLM refit transport"):
-        normalize_vllm_refit_config(config)
+        _check_sparse_refit(config)
 
 
 @pytest.mark.parametrize(

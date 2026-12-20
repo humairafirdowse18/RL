@@ -769,6 +769,21 @@ def _check_dynamo(config: BaseModel, *, entrypoint: EntryPoint) -> None:
     backend = generation["backend"]
     env = get_env_config(config)
     enable_nemo_gym = bool(env and env.get("should_use_nemo_gym"))
+    extra_cli_args = dynamo_cfg(generation).frontend_args.extra_cli_args
+
+    # frontend chat processing
+    for flag in (
+        "--dyn-chat-processor",
+        "--dyn-chat-processor-config",
+        "--custom-jinja-template",
+    ):
+        if any(arg.split("=", 1)[0] == flag for arg in extra_cli_args):
+            raise ValueError(
+                f"dynamo_cfg.frontend_args.extra_cli_args may not set {flag}: "
+                "NeMo RL's chat engine renders and parses chat calls with "
+                "vllm_cfg.http_server_serving_chat_kwargs, as the native server "
+                "does."
+            )
 
     if backend == "megatron" and entrypoint == EntryPoint.SINGLE_CONTROLLER:
         # megatron generation imports PolicyConfig while policy imports config
@@ -783,7 +798,6 @@ def _check_dynamo(config: BaseModel, *, entrypoint: EntryPoint) -> None:
         # dynamo frontend
         vllm = cast("VllmConfig", generation).get("vllm_cfg")
         if vllm is not None:
-            dynamo_cfg(generation)
             api_server_count = vllm.get("http_api_server_count", 1)
             colocated = generation.get("colocated")
             if vllm.get("http_server_api_key_required"):

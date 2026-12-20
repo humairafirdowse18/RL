@@ -565,3 +565,78 @@ def test_rejects_automodel_fields_in_checkpointing():
 )
 def test_accepts_current_checkpoint_fields(config):
     check_outdated_config(config)
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("watchdog", "stall_watchdog"),
+        ("fleet_health", "generation_fleet_health"),
+        ("policy_router", "generation_router"),
+    ],
+)
+def test_renamed_async_rl_blocks(old, new):
+    with pytest.raises(ValueError, match=f"async_rl.{old} -> async_rl.{new}"):
+        check_outdated_config({"async_rl": {old: {"enabled": True}}})
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("rollout_timeout_s", "nemo_gym.rollout_timeout_s"),
+        ("generation_timeout_s", "native.generation_timeout_s"),
+        ("env_timeout_s", "native.env_timeout_s"),
+    ],
+)
+def test_moved_rollout_timeouts(old, new):
+    with pytest.raises(
+        ValueError, match=f"async_rl.{old} -> async_rl.rollout_failure.{new}"
+    ):
+        check_outdated_config({"async_rl": {old: 60.0}})
+
+
+@pytest.mark.parametrize(
+    "old,value,new",
+    [
+        ("max_attempts_per_prompt", 5, "max_infra_attempts_per_prompt"),
+        ("on_data_exhausted", "skip", "max_skipped_prompts"),
+        ("max_gym_row_attempts", 3, "nemo_gym.max_row_attempts"),
+    ],
+)
+def test_renamed_rollout_failure_keys(old, value, new):
+    with pytest.raises(
+        ValueError,
+        match=f"async_rl.rollout_failure.{old} -> async_rl.rollout_failure.{new}",
+    ):
+        check_outdated_config({"async_rl": {"rollout_failure": {old: value}}})
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {},
+        {"async_rl": {}},
+        {
+            "async_rl": {
+                "watchdog": None,
+                "env_timeout_s": None,
+                "rollout_failure": {"max_gym_row_attempts": None},
+            }
+        },
+        {
+            "async_rl": {
+                "stall_watchdog": {},
+                "generation_fleet_health": {},
+                "generation_router": {},
+                "rollout_failure": {
+                    "max_infra_attempts_per_prompt": 5,
+                    "max_skipped_prompts": 0,
+                    "nemo_gym": {"max_row_attempts": 3, "rollout_timeout_s": 60.0},
+                    "native": {"generation_timeout_s": 60.0, "env_timeout_s": 60.0},
+                },
+            }
+        },
+    ],
+)
+def test_current_or_absent_async_rl_keys_are_accepted(config):
+    check_outdated_config(config)

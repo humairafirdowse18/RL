@@ -138,7 +138,6 @@ from nemo_rl.algorithms.single_controller_utils.config import (
     AdvantageConfig,
     MasterConfig,
     dedicated_value_enabled,
-    validate_forest_objective,
 )
 from nemo_rl.algorithms.single_controller_utils.debug_writer import (
     ChunkReceipt,
@@ -6161,7 +6160,6 @@ class SingleControllerActor:
         logical = has_logical_owners(meta)
         if logical:
             validate_forest_estimator(self._advantage_estimator, is_ppo=self._is_ppo)
-            validate_forest_objective(self._algo_cfg, self._master_config.loss_fn)
         if self._advantage_estimator is None:
             return meta, True
 

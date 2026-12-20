@@ -561,21 +561,28 @@ def check_generation(config: BaseModel, *, entrypoint: EntryPoint) -> None:
                 suggestion=suggestion,
             )
 
-    # sampler_replay
-    if replay_enabled and entrypoint in (
-        EntryPoint.GRPO,
-        EntryPoint.PPO,
-        EntryPoint.DISTILLATION,
-    ):
+    # sampler head capture
+    if entrypoint in (EntryPoint.GRPO, EntryPoint.PPO, EntryPoint.DISTILLATION):
         if entrypoint == EntryPoint.DISTILLATION:
             condition = "using distillation"
         else:
             condition = f"using legacy {entrypoint.value.upper()}"
-        raise_unsupported_feature(
-            feature="policy.generation.sampler_replay.enabled",
-            condition=condition,
-            suggestion="use SingleController with NeMo-Gym and vLLM.",
-        )
+
+        # sampler replay
+        if replay_enabled:
+            raise_unsupported_feature(
+                feature="policy.generation.sampler_replay.enabled",
+                condition=condition,
+                suggestion="use SingleController with NeMo-Gym and vLLM.",
+            )
+
+        # unused sampler candidates
+        if generation.get("top_logprobs", 0) > 0:
+            raise_unsupported_feature(
+                feature="policy.generation.top_logprobs > 0",
+                condition=condition,
+                suggestion="set policy.generation.top_logprobs=0.",
+            )
 
     # offload before refit
     if (

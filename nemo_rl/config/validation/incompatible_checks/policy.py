@@ -344,11 +344,21 @@ def _check_megatron(
         # resolve config
         opd = config.on_policy_distillation
         full = opd.full if opd is not None and opd.enabled else None
+        replay = generation.get("sampler_replay") if generation else None
+        replay_enabled = replay is not None and replay.enabled
 
         # full-vocabulary distillation
         if full is not None and full.enabled:
             raise ValueError(
                 "opd_full requires raw logits. Set policy.megatron_cfg.use_fused_linear_logprobs=false."
+            )
+
+        # trainer logits
+        if config.loss_fn.score_centering or replay_enabled:
+            raise ValueError(
+                "loss_fn.score_centering and policy.generation.sampler_replay.enabled "
+                "need vocabulary logits; disable "
+                "policy.megatron_cfg.use_fused_linear_logprobs"
             )
 
     # logits storage reuse
@@ -421,6 +431,22 @@ def check_policy(config: BaseModel, *, entrypoint: EntryPoint) -> None:
             raise ValueError(
                 f"{path}.dynamic_batching and {path}.sequence_packing cannot both be enabled."
             )
+
+        # fused packing loss
+        if (
+            entrypoint == EntryPoint.SINGLE_CONTROLLER
+            and path == "policy"
+            and packing
+            and packing["enabled"]
+            and packing.get("fuse_loss")
+        ):
+            opd = config.on_policy_distillation
+            full = opd.full if opd is not None and opd.enabled else None
+            if full is not None and full.enabled:
+                raise ValueError(
+                    "on_policy_distillation.full is incompatible with policy.sequence_packing.fuse_loss. "
+                    "Set policy.sequence_packing.fuse_loss=false to preserve the teacher logits."
+                )
 
         # draft optimizer
         if draft and draft.speculator_type == "eagle3" and draft.optimizer:

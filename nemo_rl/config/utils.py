@@ -117,6 +117,11 @@ def get_policy_configs(
             yield path, cast("PolicyConfig", block)
 
 
+def get_algo_config(config: BaseModel) -> GRPOConfig | PPOConfig:
+    """Return the active algorithm block for a GRPO or PPO run."""
+    return config.ppo if is_ppo_run(config) else config.grpo
+
+
 # =============================================================================
 # Derived config values
 # =============================================================================
@@ -259,3 +264,8 @@ def is_lora_enabled(policy: PolicyConfig) -> bool:
     lora = automodel.get("lora_cfg") if is_automodel_enabled(automodel) else None
     peft = megatron.get("peft") if is_megatron_enabled(megatron) else None
     return bool((lora and lora["enabled"]) or (peft and peft["enabled"]))
+
+
+def is_ppo_run(config: BaseModel) -> bool:
+    """Return whether the run has a PPO block."""
+    return getattr(config, "ppo", None) is not None

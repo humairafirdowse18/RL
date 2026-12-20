@@ -84,6 +84,7 @@ def _all_sampler_names() -> list[str]:
 def _master_config(*, num_prompts_per_step: int = 8, **async_kwargs) -> MasterConfig:
     """A config the SC validator accepts, with the fields under test overridable."""
     return MasterConfig.model_construct(
+        data_plane={"enabled": True, "impl": "transfer_queue", "backend": "simple"},
         async_rl=AsyncRLConfig(
             min_groups_for_streaming_train=num_prompts_per_step,
             **async_kwargs,
@@ -347,8 +348,9 @@ def test_group_token_mean_requires_megatron_before_setup() -> None:
         check_common_support(cfg, entrypoint=EntryPoint.SINGLE_CONTROLLER)
 
 
-def _check_async_rl(**kwargs) -> AsyncRLConfig:
+def _check_async_rl(*, use_nemo_gym=True, **kwargs) -> AsyncRLConfig:
     config = _master_config()
+    config.env["should_use_nemo_gym"] = use_nemo_gym
     kwargs.setdefault(
         "min_groups_for_streaming_train", config.grpo.num_prompts_per_step
     )
@@ -424,6 +426,9 @@ def test_restart_only_gym_servers_opt_in_accepts_gym_checkpoint_levels(
         target_level=target_level, allow_restart_only_gym_servers=True
     )
 
+    config.token_capture.enabled = True
+    config.checkpointing.enabled = True
+    config.checkpointing.save_data_plane = True
     check_other(config, entrypoint=EntryPoint.SINGLE_CONTROLLER)
 
 
@@ -626,6 +631,7 @@ class TestWatchdogVersusRolloutTimeout:
     @staticmethod
     def _cfg(block, key, deadline, stall_timeout_s):
         return _check_async_rl(
+            use_nemo_gym=block == "nemo_gym",
             rollout_failure={block: {key: deadline}},
             stall_watchdog={"interval_s": 30.0, "stall_timeout_s": stall_timeout_s},
         )
@@ -659,43 +665,13 @@ class TestWatchdogVersusRolloutTimeout:
 
 
 class TestWrongPathFaultToleranceIsRejected:
-    """Nesting shows which knob applies where; only a setup check enforces it.
-
-    A populated sub-block for the path a run is not taking parses fine and then does
-    nothing -- the silent no-op the restructure exists to remove. The chaos harness was
-    itself guilty of this: it set the gym-only rollout_timeout_s on a native run.
-    """
+    """Reject rollout failure settings for the inactive path."""
 
     @staticmethod
     def _master_config(*, use_nemo_gym: bool, rollout_failure: dict) -> MasterConfig:
-        return MasterConfig.model_construct(
-            async_rl=AsyncRLConfig(
-                min_groups_for_streaming_train=2,
-                max_inflight_prompts=2,
-                rollout_failure=rollout_failure,
-            ),
-            grpo=GRPOConfig.model_construct(
-                val_period=0,
-                num_prompts_per_step=2,
-                num_generations_per_prompt=4,
-                skip_reference_policy_logprobs_calculation=False,
-            ),
-            policy={
-                "train_global_batch_size": 8,
-                "generation": {
-                    "backend": "vllm",
-                    "vllm_cfg": {"http_api_server_count": 1},
-                    "colocated": {"enabled": False},
-                },
-            },
-            loss_fn=ClippedPGLossConfig(reference_policy_kl_penalty=0),
-            env={"should_use_nemo_gym": use_nemo_gym},
-            # Read by the metric_name check upstream #3429 added to this same
-            # validator, which runs before the wrong-path check under test.
-            checkpointing=CheckpointingConfig.model_construct(
-                enabled=False, metric_name=None
-            ),
-        )
+        config = _master_config(rollout_failure=rollout_failure)
+        config.env["should_use_nemo_gym"] = use_nemo_gym
+        return config
 
     def test_gym_only_knobs_on_a_native_run_are_rejected(self):
         cfg = self._master_config(
@@ -703,7 +679,7 @@ class TestWrongPathFaultToleranceIsRejected:
             rollout_failure={"nemo_gym": {"rollout_timeout_s": 60.0}},
         )
         with pytest.raises(ValueError, match="silently ignored"):
-            validate_single_controller_config(cfg)
+            check_other(cfg, entrypoint=EntryPoint.SINGLE_CONTROLLER)
 
     def test_native_only_knobs_on_a_gym_run_are_rejected(self):
         cfg = self._master_config(
@@ -711,7 +687,7 @@ class TestWrongPathFaultToleranceIsRejected:
             rollout_failure={"native": {"generation_timeout_s": 60.0}},
         )
         with pytest.raises(ValueError, match="silently ignored"):
-            validate_single_controller_config(cfg)
+            check_other(cfg, entrypoint=EntryPoint.SINGLE_CONTROLLER)
 
     def test_the_row_attempt_budget_counts_as_gym_only(self):
         """It is not a deadline, but it is just as inert on the native path."""
@@ -719,27 +695,30 @@ class TestWrongPathFaultToleranceIsRejected:
             use_nemo_gym=False, rollout_failure={"nemo_gym": {"max_row_attempts": 7}}
         )
         with pytest.raises(ValueError, match="max_row_attempts"):
-            validate_single_controller_config(cfg)
+            check_other(cfg, entrypoint=EntryPoint.SINGLE_CONTROLLER)
 
     def test_the_applicable_block_is_accepted_on_each_path(self):
-        validate_single_controller_config(
+        check_other(
             self._master_config(
                 use_nemo_gym=False,
                 rollout_failure={"native": {"generation_timeout_s": 60.0}},
-            )
+            ),
+            entrypoint=EntryPoint.SINGLE_CONTROLLER,
         )
-        validate_single_controller_config(
+        check_other(
             self._master_config(
                 use_nemo_gym=True,
                 rollout_failure={"nemo_gym": {"rollout_timeout_s": 60.0}},
-            )
+            ),
+            entrypoint=EntryPoint.SINGLE_CONTROLLER,
         )
 
     @pytest.mark.parametrize("use_nemo_gym", [True, False])
     def test_defaults_are_accepted_on_both_paths(self, use_nemo_gym):
         """Inert by default: an untouched config must never trip this."""
-        validate_single_controller_config(
-            self._master_config(use_nemo_gym=use_nemo_gym, rollout_failure={})
+        check_other(
+            self._master_config(use_nemo_gym=use_nemo_gym, rollout_failure={}),
+            entrypoint=EntryPoint.SINGLE_CONTROLLER,
         )
 
     def test_a_config_without_env_is_skipped_not_crashed(self):
@@ -753,7 +732,7 @@ class TestWrongPathFaultToleranceIsRejected:
         cfg = self._master_config(use_nemo_gym=False, rollout_failure={})
         del cfg.env
         assert not hasattr(cfg, "env")
-        validate_single_controller_config(cfg)
+        check_other(cfg, entrypoint=EntryPoint.SINGLE_CONTROLLER)
 
 
 class TestGenerationRouterPortAndTimeoutValidation:

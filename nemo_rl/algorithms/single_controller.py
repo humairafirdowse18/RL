@@ -1274,6 +1274,8 @@ class SingleControllerActor:
                     )
                     for completion in record.completions
                 ]
+                # Release token tensors before awaiting the next rollout.
+                del record
 
         for batch in self._val_dataloader:
             count = batch.size

@@ -26,7 +26,10 @@ from pydantic import (
     PositiveInt,
 )
 
-from nemo_rl.config.constants import VLLM_SPARSE_REFIT_TRANSPORTS
+from nemo_rl.config.constants import (
+    REFITTABLE_FP8_KV_CACHE_DTYPES,
+    VLLM_SPARSE_REFIT_TRANSPORTS,
+)
 from nemo_rl.models.generation.dynamo.config import DynamoCfg
 from nemo_rl.models.generation.interfaces import (
     GenerationConfig,
@@ -110,6 +113,8 @@ class VllmSpecificArgs(TypedDict):
     kv_cache_dtype: Literal[
         "auto", "fp8", "fp8_e4m3", "fp8_ds_mla", "fp8_per_token_head"
     ]
+    # For per-tensor FP8, false fixes Q/K/V scales at 1.0 and skips trainer calibration.
+    calibrate_kv_cache_scales: NotRequired[bool]
     enforce_eager: NotRequired[bool]
     enable_prefix_caching: NotRequired[bool | None]
     enable_return_routed_experts: NotRequired[bool]
@@ -396,11 +401,27 @@ def resolve_vllm_logprobs_mode(config: VllmConfig) -> str | None:
     return logprobs_mode
 
 
+def calibrates_fp8_kv_cache_scales(vllm_cfg: VllmSpecificArgs) -> bool:
+    """Only per-tensor FP8 caches can receive calibrated scales during refit."""
+    return (
+        vllm_cfg.get("kv_cache_dtype") in REFITTABLE_FP8_KV_CACHE_DTYPES
+        and vllm_cfg["calibrate_kv_cache_scales"]
+    )
+
+
 def resolve_vllm_kv_cache_dtype(vllm_cfg: VllmSpecificArgs) -> str:
-    """Return the selected cache format and validate dynamic FP8 precision."""
+    """Return the selected cache format and check the FP8 prerequisites."""
     kv_cache_dtype = vllm_cfg["kv_cache_dtype"]
-    if kv_cache_dtype == "fp8_per_token_head" and vllm_cfg.get("precision") != "fp8":
-        raise ValueError("fp8_per_token_head requires precision='fp8'")
+    if kv_cache_dtype.startswith("fp8") and vllm_cfg.get("precision") != "fp8":
+        raise ValueError(f"{kv_cache_dtype} requires precision='fp8'")
+    if (
+        kv_cache_dtype in REFITTABLE_FP8_KV_CACHE_DTYPES
+        and "calibrate_kv_cache_scales" not in vllm_cfg
+    ):
+        raise ValueError(
+            f"kv_cache_dtype={kv_cache_dtype!r} requires policy.generation.vllm_cfg.calibrate_kv_cache_scales "
+            "to be true (Megatron calibration) or false (fixed 1.0 scales)."
+        )
     return kv_cache_dtype
 
 
@@ -409,8 +430,10 @@ def validate_vllm_quantization_config(config: VllmConfig) -> None:
     vllm_cfg = config.get("vllm_cfg")
     if vllm_cfg is None:
         return
-    if vllm_cfg.get("kv_cache_dtype") == "fp8_per_token_head":
+    kv_cache_dtype = vllm_cfg.get("kv_cache_dtype")
+    if kv_cache_dtype is not None:
         resolve_vllm_kv_cache_dtype(vllm_cfg)
+    if kv_cache_dtype == "fp8_per_token_head":
         if config.get("real_quant"):
             raise ValueError("fp8_per_token_head does not support real_quant")
         vllm_kwargs = config.get("vllm_kwargs") or {}

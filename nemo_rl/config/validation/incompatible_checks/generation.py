@@ -67,11 +67,11 @@ def _check_vllm(config: BaseModel, *, entrypoint: EntryPoint) -> None:
                 "vLLM FP8 generation requires loss_fn.use_importance_sampling_correction=true."
             )
 
-        # fp8 kv cache
-        if kv_cache_dtype.startswith("fp8") and vllm.get("precision") != "fp8":
-            raise ValueError(
-                f"kv_cache_dtype='{kv_cache_dtype}' requires precision='fp8'."
-            )
+    # fp8 kv cache
+    if kv_cache_dtype.startswith("fp8"):
+        from nemo_rl.models.generation.vllm.config import resolve_vllm_kv_cache_dtype
+
+        resolve_vllm_kv_cache_dtype(vllm)
 
     # real quantization
     if (

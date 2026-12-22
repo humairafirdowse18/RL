@@ -62,14 +62,6 @@ def _check_automodel(
         hf_config_overrides.get("rope_scaling") if hf_config_overrides else None
     )
 
-    # only the Megatron critic implements setup_data_plane via TQWorkerMixin
-    if entrypoint == EntryPoint.SINGLE_CONTROLLER and path == "value":
-        raise_unsupported_feature(
-            feature="an Automodel critic",
-            condition="using SingleController PPO",
-            suggestion="set value.automodel_cfg.enabled=false and value.megatron_cfg.enabled=true.",
-        )
-
     # deterministic training
     if path == "value" and automodel.get("deterministic"):
         raise_unsupported_feature(
@@ -93,36 +85,6 @@ def _check_automodel(
                 feature=f"{path}.router_replay.enabled",
                 condition="using Automodel with sequence packing or sequence parallelism",
                 suggestion=f"disable {path}.router_replay or use unpacked sequences with sequence parallelism disabled.",
-            )
-
-    # single controller policy
-    if entrypoint == EntryPoint.SINGLE_CONTROLLER and path == "policy":
-        unsupported = {
-            "policy.sequence_packing.enabled": packing_enabled,
-            "policy.automodel_cfg.tensor_parallel_size": (
-                automodel["tensor_parallel_size"] != 1
-            ),
-            "policy.automodel_cfg.dp_replicate_size": (
-                automodel.get("dp_replicate_size") not in (None, 1)
-            ),
-            "policy.automodel_cfg.cpu_offload": automodel["cpu_offload"],
-            "policy.automodel_cfg.custom_parallel_plan": (
-                automodel.get("custom_parallel_plan") is not None
-            ),
-            "policy.automodel_cfg.sequence_parallel": sp_enabled,
-            "policy.automodel_cfg.lora_cfg.enabled": lora_enabled,
-            "policy.is_vlm": policy.get("is_vlm"),
-            "policy.tokenizer.use_processor": policy["tokenizer"].get("use_processor"),
-            "policy.draft.enabled": draft is not None and draft.enabled,
-            "policy.quant_cfg": policy.get("quant_cfg") is not None,
-            "policy.precision": policy["precision"] not in ("bfloat16", "float32"),
-        }
-        enabled = [name for name, active in unsupported.items() if active]
-        if enabled:
-            raise_unsupported_feature(
-                feature=", ".join(enabled),
-                condition="using an Automodel policy with SingleController",
-                suggestion="use full-parameter text training in bf16 or fp32 with TP=1.",
             )
 
     # sft v2 policy backend
